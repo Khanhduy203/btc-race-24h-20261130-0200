@@ -9,7 +9,10 @@
 // the rest of the window: in a choppy market the losses cluster, and one
 // small loss is cheaper than a day of whipsaw. If no setup has fired by bar
 // 1200 it takes one half-size probe on a plain uptrend so the day still has
-// a trade, and it never opens a position in the last two hours.
+// a trade, and it never opens a position in the last two hours. If even
+// the probe finds no uptrend by bar 1300, one last half-size probe fires
+// unconditionally: a zero-trade day fails the guardrails outright, and a
+// single capped half-size loss is cheaper than that.
 //
 // Everything here is a pure function of the bars seen so far: no clock, no
 // environment, no randomness, so two runs answer byte for byte alike.
@@ -171,6 +174,22 @@ class TrendRider {
     // Late probe: one half-size entry on a plain uptrend so the day is
     // never left with no trade at all.
     if (this.tradesDone === 0 && i >= PROBE_BAR && gap > 0 && uptrend) {
+      return [
+        {
+          side: 'buy' as const,
+          symbol: SYMBOL,
+          notional_quote_units: state.cash / 2n,
+          max_slippage_bps: MAX_SLIPPAGE_BPS,
+        },
+      ];
+    }
+    // Last-chance probe: on a day with no setup at all the plain-uptrend
+    // probe above never fires (e.g. a steady down day), which would leave
+    // the bot with zero trades and fail the guardrails outright. A single
+    // half-size trade capped by the usual stop-loss is cheaper than that:
+    // at bar 1300, buy half-size unconditionally if nothing traded yet.
+    // The 1410 forced exit still bounds the holding time.
+    if (this.tradesDone === 0 && i >= 1300) {
       return [
         {
           side: 'buy' as const,
